@@ -1,0 +1,17 @@
+[package]
+name = "dykem"
+version = "0.1.0"
+edition = "2021"
+description = "Dykem — a Zim Wiki-like notes app: Markdown files, live-rendered editor, git sync"
+license = "MIT"
+repository = "https://github.com/Akinus21/dykem"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+gtk4 = { version = "0.11", features = ["v4_12"] }
+libadwaita = { version = "0.9", features = ["v1_5"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
