@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dykem
+Comment=Zim-like notes: Markdown files, live-rendered editor, git sync
+Exec=dykem
+Icon=com.akinus21.dykem
+Terminal=false
+Categories=Office;TextEditor;Utility;
+Keywords=notes;wiki;markdown;journal;
+StartupWMClass=com.akinus21.dykem

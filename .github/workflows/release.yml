@@ -200,10 +200,18 @@ jobs:
             fi
           fi
 
-          gh release create "$NEW_TAG" "$BINARY" --title "$NEW_TAG" --notes "" \
-            || gh release upload "$NEW_TAG" "$BINARY" --clobber
+          DESKTOP_SHA256=$(sha256sum assets/com.akinus21.dykem.desktop | awk '{print $1}')
+          ICON_SHA256=$(sha256sum assets/com.akinus21.dykem.svg | awk '{print $1}')
+
+          gh release create "$NEW_TAG" "$BINARY" \
+            assets/com.akinus21.dykem.desktop assets/com.akinus21.dykem.svg \
+            --title "$NEW_TAG" --notes "" \
+            || gh release upload "$NEW_TAG" "$BINARY" \
+            assets/com.akinus21.dykem.desktop assets/com.akinus21.dykem.svg --clobber
 
           echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+          echo "desktop_sha256=$DESKTOP_SHA256" >> $GITHUB_OUTPUT
+          echo "icon_sha256=$ICON_SHA256" >> $GITHUB_OUTPUT
           echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
 
       - name: Update homebrew tap
@@ -233,6 +241,8 @@ jobs:
           sed -e "s|{{VERSION}}|${DYKEM_VERSION}|g" \
               -e "s|{{URL}}|${BINARY_URL}|g" \
               -e "s|{{SHA256}}|${SHA256}|g" \
+              -e "s|{{DESKTOP_SHA256}}|${{ steps.release.outputs.desktop_sha256 }}|g" \
+              -e "s|{{ICON_SHA256}}|${{ steps.release.outputs.icon_sha256 }}|g" \
               "$GITHUB_WORKSPACE/.github/workflows/dykem_formula.tpl" > Formula/dykem.rb
 
           git add Formula/dykem.rb
