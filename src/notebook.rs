@@ -64,6 +64,52 @@ impl Notebook {
         fs::write(&page.path, source)
     }
 
+    /// Create a new page from a user-supplied title and return it.
+    ///
+    /// The title follows the same convention as [`Notebook::page_path`]:
+    /// `:` separates hierarchy levels (`Projects:Niello` creates
+    /// `Projects/Niello.md`); `/` is accepted as a separator too.
+    /// Each level is sanitized into a safe file name. The file is
+    /// created with a `# <Title>` heading and is never overwritten:
+    /// if the page already exists this returns an error.
+    pub fn create_page(&self, title: &str) -> std::io::Result<Page> {
+        let parts = page_title_parts(title);
+        let Some(heading) = parts.last().cloned() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "page title is empty",
+            ));
+        };
+        let mut path = self.root.clone();
+        for part in &parts {
+            path.push(part);
+        }
+        path.set_extension("md");
+        if path.exists() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("page {} already exists", path.display()),
+            ));
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        // create_new: refuse to overwrite even if the file appears
+        // between the check above and now.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        use std::io::Write;
+        writeln!(file, "# {heading}")?;
+        writeln!(file)?;
+        Ok(Page {
+            path,
+            title: heading,
+            depth: parts.len() - 1,
+        })
+    }
+
     /// Path for a page given by a colon path (`Projects:Niello`),
     /// Zim-style. Does not create anything.
     pub fn page_path(&self, colon_path: &str) -> PathBuf {
@@ -92,6 +138,36 @@ impl Notebook {
             _ => None, // missing or ambiguous
         }
     }
+}
+
+/// Split a user-supplied page title into sanitized hierarchy levels.
+/// `:` and `/` both separate levels, following the colon-path
+/// convention of [`Notebook::page_path`]. Levels that sanitize to
+/// nothing (empty, `.`, `..`) are dropped.
+fn page_title_parts(title: &str) -> Vec<String> {
+    title
+        .split([':', '/'])
+        .map(sanitize_path_component)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// Make one hierarchy level safe to use as a file name: characters
+/// that are invalid in file names (or path separators on other
+/// platforms) become `-`, and leading/trailing whitespace and dots
+/// are trimmed.
+fn sanitize_path_component(raw: &str) -> String {
+    let replaced: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    replaced.trim().trim_matches('.').trim().to_string()
 }
 
 fn collect_pages(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Page>) {
@@ -200,6 +276,59 @@ mod tests {
         assert!(nb.resolve_link("Projects:Niello").is_some());
         assert!(nb.resolve_link("Niello").is_some());
         assert!(nb.resolve_link("Missing").is_none());
+    }
+
+    #[test]
+    fn create_page_writes_heading() {
+        let nb = temp_notebook();
+        let page = nb.create_page("Ideas").unwrap();
+        assert_eq!(page.title, "Ideas");
+        assert_eq!(page.depth, 0);
+        assert_eq!(fs::read_to_string(&page.path).unwrap(), "# Ideas\n\n");
+        assert!(nb.pages().iter().any(|p| p.path == page.path));
+    }
+
+    #[test]
+    fn create_page_refuses_to_overwrite() {
+        let nb = temp_notebook();
+        let page = nb.create_page("Ideas").unwrap();
+        fs::write(&page.path, "# Ideas\n\nmy words\n").unwrap();
+        let err = nb.create_page("Ideas").unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            fs::read_to_string(&page.path).unwrap(),
+            "# Ideas\n\nmy words\n"
+        );
+    }
+
+    #[test]
+    fn create_page_subfolders_colon_and_slash() {
+        let nb = temp_notebook();
+        let by_colon = nb.create_page("Projects:Flux").unwrap();
+        assert_eq!(by_colon.depth, 1);
+        assert_eq!(by_colon.path, nb.root.join("Projects").join("Flux.md"));
+        let by_slash = nb.create_page("Projects/Anvil").unwrap();
+        assert_eq!(by_slash.path, nb.root.join("Projects").join("Anvil.md"));
+    }
+
+    #[test]
+    fn create_page_sanitizes_unsafe_characters() {
+        let nb = temp_notebook();
+        let page = nb.create_page("What *is* \"this\"?").unwrap();
+        assert_eq!(
+            page.path.file_name().unwrap().to_string_lossy(),
+            "What -is- -this--.md"
+        );
+        assert!(page.path.exists());
+    }
+
+    #[test]
+    fn create_page_rejects_empty_title() {
+        let nb = temp_notebook();
+        for title in ["", "   ", "::", "//", ".."] {
+            let err = nb.create_page(title).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{title:?}");
+        }
     }
 
     #[test]
