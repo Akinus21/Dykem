@@ -1,6 +1,6 @@
 [package]
 name = "dykem"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Dykem — a Zim Wiki-like notes app: Markdown files, live-rendered editor, git sync"
 license = "MIT"
